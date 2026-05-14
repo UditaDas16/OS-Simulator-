@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Dining Philosophers</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a26;
+    --border: rgba(255,255,255,0.07);
+    --text: #e8e8f0;
+    --muted: #666680;
+    --thinking: #4e8ef7;
+    --hungry: #f5a623;
+    --eating: #3ecf8e;
+    --deadlock: #ef4444;
+    --accent: #a78bfa;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--text); font-family: var(--font-mono); min-height: 100vh; }
+
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(167,139,250,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(167,139,250,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none; z-index: 0;
+  }
+
+  .app { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 2rem 1.5rem; }
+
+  .header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem; }
+  .header-left h1 { font-family: var(--font-head); font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+  .header-left h1 span { color: var(--accent); }
+  .header-left p { font-size: 11px; color: var(--muted); margin-top: 6px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .badge { font-size: 10px; background: rgba(167,139,250,0.15); color: var(--accent); border: 1px solid rgba(167,139,250,0.3); border-radius: 4px; padding: 3px 8px; letter-spacing: 0.1em; text-transform: uppercase; }
+
+  .layout { display: grid; grid-template-columns: 1fr 320px; gap: 1.5rem; align-items: start; }
+  @media(max-width:800px){ .layout { grid-template-columns: 1fr; } }
+
+  .canvas-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; }
+  .canvas-wrap { position: relative; width: 100%; padding-bottom: 100%; }
+  .canvas-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .right-panel { display: flex; flex-direction: column; gap: 1rem; }
+
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat-card .val { font-family: var(--font-head); font-size: 26px; font-weight: 800; line-height: 1; }
+  .stat-card .lbl { font-size: 9px; color: var(--muted); margin-top: 4px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .stat-thinking .val { color: var(--thinking); }
+  .stat-hungry .val   { color: var(--hungry); }
+  .stat-eating .val   { color: var(--eating); }
+  .stat-total .val    { color: var(--accent); }
+
+  .controls-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .controls-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { font-family: var(--font-mono); font-size: 11px; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; transition: all 0.15s; letter-spacing: 0.05em; }
+  .btn:hover { border-color: rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); }
+  .btn.primary { background: rgba(167,139,250,0.15); border-color: rgba(167,139,250,0.4); color: var(--accent); }
+  .btn.danger  { background: rgba(239,68,68,0.15);   border-color: rgba(239,68,68,0.4);   color: var(--deadlock); }
+  .btn.success { background: rgba(62,207,142,0.15);  border-color: rgba(62,207,142,0.4);  color: var(--eating); }
+
+  .speed-row { display: flex; align-items: center; gap: 10px; }
+  .speed-row label { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+  .speed-row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .speed-row .speed-val { font-size: 11px; min-width: 22px; text-align: right; color: var(--accent); }
+
+  .legend-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .legend-card .lbl-head { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
+  .legend-items { display: flex; flex-direction: column; gap: 6px; }
+  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  .phil-table-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .phil-table-card .lbl-head { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
+  .phil-row { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .phil-row:last-child { border-bottom: none; }
+  .phil-name { font-size: 11px; }
+  .phil-state-badge { font-size: 9px; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.07em; text-transform: uppercase; }
+  .phil-eats { font-size: 10px; color: var(--muted); min-width: 28px; text-align: right; }
+
+  .log-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .log-card .lbl-head { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
+  .log-inner { height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .log-inner::-webkit-scrollbar { width: 4px; }
+  .log-inner::-webkit-scrollbar-track { background: transparent; }
+  .log-inner::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-line { font-size: 10px; color: var(--muted); line-height: 1.5; }
+  .log-line.eat  { color: var(--eating); }
+  .log-line.dead { color: var(--deadlock); }
+  .log-line.info { color: var(--hungry); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="header-left">
+      <h1>Dining <span>Philosophers</span></h1>
+      <p>Dijkstra's classic concurrency problem — 1965</p>
+    </div>
+    <span class="badge" id="status-badge">Running</span>
+  </div>
+
+  <div class="layout">
+    <div class="canvas-panel">
+      <div class="canvas-wrap">
+        <svg id="svg" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="tableGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#1e1e30"/>
+              <stop offset="100%" stop-color="#12121a"/>
+            </radialGradient>
+            <filter id="glow">
+              <feGaussianBlur stdDeviation="4" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="softglow">
+              <feGaussianBlur stdDeviation="6" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <circle id="table-glow" cx="200" cy="200" r="92" fill="rgba(167,139,250,0.06)"/>
+          <circle cx="200" cy="200" r="80" fill="url(#tableGrad)" stroke="rgba(167,139,250,0.2)" stroke-width="1"/>
+          <circle cx="200" cy="200" r="78" fill="none" stroke="rgba(167,139,250,0.06)" stroke-width="1"/>
+          <text x="200" y="196" text-anchor="middle" font-family="'Syne',sans-serif" font-size="11" font-weight="700" fill="rgba(167,139,250,0.5)" letter-spacing="0.15em">THE</text>
+          <text x="200" y="212" text-anchor="middle" font-family="'Syne',sans-serif" font-size="11" font-weight="700" fill="rgba(167,139,250,0.5)" letter-spacing="0.15em">TABLE</text>
+          <g id="fork-group"></g>
+          <g id="phil-group"></g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="right-panel">
+      <div class="stats-grid">
+        <div class="stat-card stat-thinking"><div class="val" id="s-thinking">5</div><div class="lbl">Thinking</div></div>
+        <div class="stat-card stat-hungry"><div class="val" id="s-hungry">0</div><div class="lbl">Hungry</div></div>
+        <div class="stat-card stat-eating"><div class="val" id="s-eating">0</div><div class="lbl">Eating</div></div>
+        <div class="stat-card stat-total"><div class="val" id="s-total">0</div><div class="lbl">Total eats</div></div>
+      </div>
+
+      <div class="controls-card">
+        <div class="controls-row">
+          <button class="btn primary" id="btn-toggle">&#9646;&#9646; Pause</button>
+          <button class="btn" id="btn-reset">&#8635; Reset</button>
+          <button class="btn danger" id="btn-deadlock">&#9889; Force Deadlock</button>
+        </div>
+        <div class="speed-row">
+          <label>Speed</label>
+          <input type="range" id="speed" min="1" max="8" step="1" value="3">
+          <span class="speed-val" id="speed-val">3x</span>
+        </div>
+      </div>
+
+      <div class="legend-card">
+        <div class="lbl-head">State Legend</div>
+        <div class="legend-items">
+          <div class="legend-item"><div class="legend-dot" style="background:#4e8ef7"></div><span>Thinking - resting, not hungry</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:#f5a623"></div><span>Hungry - waiting for both forks</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:#3ecf8e"></div><span>Eating - holds left &amp; right fork</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:#ef4444"></div><span>Deadlocked - circular wait</span></div>
+        </div>
+      </div>
+
+      <div class="phil-table-card">
+        <div class="lbl-head">Philosophers</div>
+        <div id="phil-table"></div>
+      </div>
+
+      <div class="log-card">
+        <div class="lbl-head">Event Log</div>
+        <div class="log-inner" id="log"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const N = 5;
+const CX = 200, CY = 200, R_PHIL = 138, R_FORK = 112;
+const NAMES = ['Aristotle','Plato','Socrates','Descartes','Kant'];
+const COLORS = { thinking:'#4e8ef7', hungry:'#f5a623', eating:'#3ecf8e', deadlocked:'#ef4444' };
+const STATE_LABEL = { thinking:'Thinking', hungry:'Hungry', eating:'Eating', deadlocked:'Blocked' };
+const svgNS = 'http://www.w3.org/2000/svg';
+
+function mkEl(tag, attrs, text) {
+  const el = document.createElementNS(svgNS, tag);
+  for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+  if(text !== undefined) el.textContent = text;
+  return el;
+}
+function angle(i) { return (2*Math.PI*i/N) - Math.PI/2; }
+function philPos(i) { const a=angle(i); return [CX+R_PHIL*Math.cos(a), CY+R_PHIL*Math.sin(a)]; }
+function forkPos(i) { const a=angle(i)+Math.PI/N; return [CX+R_FORK*Math.cos(a), CY+R_FORK*Math.sin(a)]; }
+
+// Build forks
+const forkEls = [];
+const fg = document.getElementById('fork-group');
+for(let i=0;i<N;i++){
+  const [fx,fy] = forkPos(i);
+  const a = angle(i)+Math.PI/N;
+  const g = mkEl('g',{});
+  const shaft = mkEl('rect',{x:-2,y:-10,width:4,height:20,rx:'1',fill:'#555',transform:`translate(${fx},${fy}) rotate(${a*180/Math.PI+90})`});
+  const tines = mkEl('g',{transform:`translate(${fx},${fy}) rotate(${a*180/Math.PI+90})`});
+  for(let t=-1;t<=1;t++){
+    const tine = mkEl('rect',{x:(t*2-0.5),y:-16,width:1,height:7,rx:'0.5',fill:'#555'});
+    tines.appendChild(tine);
+  }
+  g.appendChild(shaft); g.appendChild(tines);
+  forkEls.push({g, shaft, tines, x:fx, y:fy, a});
+  fg.appendChild(g);
+}
+
+// Build philosophers
+const philSVG = [];
+const pg = document.getElementById('phil-group');
+for(let i=0;i<N;i++){
+  const [px,py] = philPos(i);
+  const a = angle(i);
+  const g = mkEl('g',{});
+  const glow = mkEl('circle',{cx:px,cy:py,r:22,fill:COLORS.thinking,opacity:'0.25',filter:'url(#softglow)'});
+  const circle = mkEl('circle',{cx:px,cy:py,r:18,fill:COLORS.thinking,stroke:'rgba(0,0,0,0.3)','stroke-width':'1'});
+  const init = mkEl('text',{x:px,y:py-2,'text-anchor':'middle','dominant-baseline':'middle','font-family':"'Syne',sans-serif",'font-size':'11','font-weight':'800',fill:'#fff'}, NAMES[i][0]);
+  const stLbl = mkEl('text',{x:px,y:py+11,'text-anchor':'middle','font-family':"'Space Mono',monospace",'font-size':'7',fill:'rgba(255,255,255,0.75)'}, 'thinking');
+  const lx = CX + (R_PHIL+34)*Math.cos(a);
+  const ly = CY + (R_PHIL+34)*Math.sin(a);
+  const nameLbl = mkEl('text',{x:lx,y:ly+4,'text-anchor':'middle','font-family':"'Syne',sans-serif",'font-size':'10','font-weight':'700',fill:'rgba(255,255,255,0.4)'}, NAMES[i]);
+  g.appendChild(glow); g.appendChild(circle); g.appendChild(init); g.appendChild(stLbl);
+  pg.appendChild(nameLbl); pg.appendChild(g);
+  philSVG.push({g, glow, circle, stLbl, nameLbl});
+}
+
+// Simulation state
+const states = Array(N).fill('thinking');
+const forkOwner = Array(N).fill(-1);
+const timers = Array(N).fill(0);
+const eatCount = Array(N).fill(0);
+let totalEats = 0, deadlockDetected = false, running = true, forcedDeadlock = false;
+let speedMult = 3, tick = 0;
+
+for(let i=0;i<N;i++) timers[i] = 20 + Math.random()*60 + i*12;
+
+function leftFork(i){ return i; }
+function rightFork(i){ return (i+N-1)%N; }
+
+function tryEat(i){
+  const lf=leftFork(i), rf=rightFork(i);
+  if(forkOwner[lf]===-1 && forkOwner[rf]===-1){
+    forkOwner[lf]=i; forkOwner[rf]=i;
+    states[i]='eating'; timers[i]=40+Math.random()*70;
+    eatCount[i]++; totalEats++;
+    addLog(NAMES[i]+' starts eating (forks '+lf+'&'+rf+')','eat');
+    return true;
+  }
+  return false;
+}
+
+function releaseForks(i){
+  if(forkOwner[leftFork(i)]===i)  forkOwner[leftFork(i)]=-1;
+  if(forkOwner[rightFork(i)]===i) forkOwner[rightFork(i)]=-1;
+}
+
+function checkDeadlock(){
+  if(states.every(s=>s==='hungry')){
+    if(!deadlockDetected){ deadlockDetected=true; addLog('DEADLOCK! All philosophers are waiting.','dead'); }
+    return true;
+  }
+  deadlockDetected=false; return false;
+}
+
+function step(){
+  tick++;
+  for(let i=0;i<N;i++){
+    timers[i]=Math.max(0,timers[i]-1);
+    if(states[i]==='thinking' && timers[i]<=0){
+      states[i]='hungry'; addLog(NAMES[i]+' is hungry','info');
+    }
+    if(states[i]==='hungry' && !forcedDeadlock) tryEat(i);
+    if(states[i]==='eating' && timers[i]<=0){
+      releaseForks(i); states[i]='thinking'; timers[i]=50+Math.random()*90;
+      addLog(NAMES[i]+' finishes eating, starts thinking');
+    }
+  }
+  if(forcedDeadlock){
+    for(let i=0;i<N;i++) if(states[i]==='hungry'){ const lf=leftFork(i); if(forkOwner[lf]===-1) forkOwner[lf]=i; }
+  }
+  if(checkDeadlock() && !forcedDeadlock && tick%80===0) resolveDeadlock();
+  render(); updateStats();
+}
+
+function resolveDeadlock(){
+  const i=Math.floor(Math.random()*N);
+  releaseForks(i); states[i]='thinking'; timers[i]=15+Math.random()*30;
+  deadlockDetected=false;
+  addLog('Deadlock resolved: '+NAMES[i]+' backs off','dead');
+}
+
+function render(){
+  for(let i=0;i<N;i++){
+    const isDL = deadlockDetected && states[i]==='hungry';
+    const col = isDL ? COLORS.deadlocked : COLORS[states[i]];
+    philSVG[i].circle.setAttribute('fill', col);
+    philSVG[i].glow.setAttribute('fill', col);
+    philSVG[i].stLbl.textContent = isDL?'blocked':states[i];
+    if(isDL) philSVG[i].circle.setAttribute('filter','url(#glow)');
+    else philSVG[i].circle.removeAttribute('filter');
+  }
+  for(let f=0;f<N;f++){
+    const owned = forkOwner[f]!==-1;
+    const col = owned ? COLORS[states[forkOwner[f]]] : '#3a3a50';
+    forkEls[f].shaft.setAttribute('fill', col);
+    forkEls[f].shaft.setAttribute('opacity', owned?'1':'0.5');
+    forkEls[f].tines.querySelectorAll('rect').forEach(r=>{
+      r.setAttribute('fill',col); r.setAttribute('opacity',owned?'1':'0.5');
+    });
+  }
+  const eating = states.filter(s=>s==='eating').length;
+  document.getElementById('table-glow').setAttribute('opacity', 0.04+eating*0.04);
+}
+
+function updateStats(){
+  document.getElementById('s-thinking').textContent = states.filter(s=>s==='thinking').length;
+  document.getElementById('s-hungry').textContent   = states.filter(s=>s==='hungry').length;
+  document.getElementById('s-eating').textContent   = states.filter(s=>s==='eating').length;
+  document.getElementById('s-total').textContent    = totalEats;
+  const badge_style = {
+    thinking:  'background:rgba(78,142,247,0.15);color:#4e8ef7;',
+    hungry:    'background:rgba(245,166,35,0.15);color:#f5a623;',
+    eating:    'background:rgba(62,207,142,0.15);color:#3ecf8e;',
+    deadlocked:'background:rgba(239,68,68,0.15);color:#ef4444;'
+  };
+  const isDL = deadlockDetected;
+  document.getElementById('phil-table').innerHTML = NAMES.map((n,i)=>{
+    const s = isDL && states[i]==='hungry' ? 'deadlocked' : states[i];
+    return '<div class="phil-row"><span class="phil-name">'+n+'</span><span class="phil-state-badge" style="'+badge_style[s]+'">'+STATE_LABEL[s]+'</span><span class="phil-eats">'+eatCount[i]+'x</span></div>';
+  }).join('');
+  const badge = document.getElementById('status-badge');
+  if(deadlockDetected){
+    badge.textContent='Deadlock!';
+    badge.style.cssText='color:#ef4444;border-color:rgba(239,68,68,0.4);background:rgba(239,68,68,0.15);';
+  } else {
+    badge.textContent = running ? 'Running' : 'Paused';
+    badge.style.cssText='';
+  }
+}
+
+function addLog(msg, cls){
+  const lb = document.getElementById('log');
+  const d = document.createElement('div');
+  d.className = 'log-line'+(cls?' '+cls:'');
+  const now = new Date();
+  const ts = String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
+  d.textContent = '['+ts+'] '+msg;
+  lb.appendChild(d);
+  while(lb.children.length>100) lb.removeChild(lb.firstChild);
+  lb.scrollTop = lb.scrollHeight;
+}
+
+let interval;
+function startLoop(){
+  if(interval) clearInterval(interval);
+  interval = setInterval(function(){ if(running) step(); }, Math.round(130/speedMult));
+}
+startLoop();
+addLog('Simulation started — philosophers are thinking');
+
+document.getElementById('btn-toggle').addEventListener('click', function(){
+  running=!running;
+  this.textContent = running ? '|| Pause' : '> Resume';
+  this.className = running ? 'btn primary' : 'btn success';
+});
+
+document.getElementById('btn-reset').addEventListener('click', function(){
+  for(let i=0;i<N;i++){ states[i]='thinking'; forkOwner[i]=-1; timers[i]=20+Math.random()*60+i*12; eatCount[i]=0; }
+  totalEats=0; deadlockDetected=false; forcedDeadlock=false; tick=0;
+  document.getElementById('btn-deadlock').textContent='Force Deadlock';
+  document.getElementById('btn-deadlock').className='btn danger';
+  document.getElementById('log').innerHTML='';
+  addLog('Simulation reset'); render(); updateStats();
+});
+
+document.getElementById('btn-deadlock').addEventListener('click', function(){
+  forcedDeadlock=!forcedDeadlock;
+  this.textContent = forcedDeadlock ? 'Release Deadlock' : 'Force Deadlock';
+  this.className = forcedDeadlock ? 'btn' : 'btn danger';
+  if(forcedDeadlock){
+    for(let i=0;i<N;i++){ releaseForks(i); forkOwner[i]=-1; states[i]='hungry'; }
+    addLog('Forcing deadlock — each picks only left fork...','dead');
+  } else {
+    for(let i=0;i<N;i++){ forkOwner[i]=-1; states[i]='thinking'; timers[i]=10+Math.random()*30; }
+    deadlockDetected=false;
+    addLog('Deadlock released — philosophers resuming');
+  }
+});
+
+document.getElementById('speed').addEventListener('input', function(){
+  speedMult=+this.value;
+  document.getElementById('speed-val').textContent=speedMult+'x';
+  startLoop();
+});
+
+render(); updateStats();
+</script>
+</body>
+</html>
